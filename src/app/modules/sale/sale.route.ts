@@ -1,7 +1,6 @@
 import { Router } from "express";
-
 import authMiddleware from "../../middlewares/authMiddleware.js";
-
+import shopContextMiddleware from "../../middlewares/shopContext.middleware.js";
 import {
   createSaleController,
   addSalePaymentController,
@@ -12,39 +11,13 @@ import {
 
 const router = Router();
 
-// ======================================================
-// ALL PRODUCT ROUTES REQUIRE VALID ACCESS TOKEN
-// ======================================================
-
 router.use(authMiddleware);
-// ======================================================
-// CREATE SALE
-// ======================================================
+router.use(shopContextMiddleware);
 
 router.post("/", createSaleController);
-
-// ======================================================
-// RECEIVE DUE PAYMENT
-// ======================================================
-
 router.post("/:saleId/payment", addSalePaymentController);
-
-// ======================================================
-// GET ALL SALES
-// ======================================================
-
 router.get("/", getAllSalesController);
-
-// ======================================================
-// GET SALES STATISTICS
-// ======================================================
-
 router.get("/statistics", getSalesStatisticsController);
-
-// ======================================================
-// GET SINGLE SALE
-// ======================================================
-
 router.get("/:saleId", getSaleByIdController);
 
 export default router;

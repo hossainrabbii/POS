@@ -1,22 +1,28 @@
-import mongoose from "mongoose";
+import mongoose, { Types } from "mongoose";
 
 import { Category } from "../category/category.model.js";
-
 import { Product } from "./product.model.js";
-
 import type { ICreateProduct, IUpdateProduct } from "./product.interface.js";
+
+const toObjectId = (id: string, label: string): Types.ObjectId => {
+  if (!mongoose.Types.ObjectId.isValid(id)) {
+    throw new Error(`Invalid ${label} ID`);
+  }
+  return new mongoose.Types.ObjectId(id);
+};
 
 // ======================================================
 // GENERATE SKU
 // ======================================================
 
 const generateSku = (productName: string): string => {
-  const prefix = productName
-    .replace(/[^a-zA-Z0-9]/g, "")
-    .substring(0, 3)
-    .toUpperCase();
+  const prefix =
+    productName
+      .replace(/[^a-zA-Z0-9]/g, "")
+      .substring(0, 3)
+      .toUpperCase() || "PRD";
 
-  const randomPart = Date.now().toString().slice(-6);
+  const randomPart = Math.floor(100000 + Math.random() * 900000).toString();
 
   return `${prefix}-${randomPart}`;
 };
@@ -25,55 +31,56 @@ const generateSku = (productName: string): string => {
 // CREATE PRODUCT
 // ======================================================
 
-export const createProduct = async (payload: ICreateProduct) => {
-  // ----------------------------------------------------
-  // Check category ID format
-  // ----------------------------------------------------
-
-  if (!mongoose.Types.ObjectId.isValid(payload.categoryId)) {
-    throw new Error("Invalid category ID");
-  }
+export const createProduct = async (
+  shopId: string,
+  payload: ICreateProduct,
+) => {
+  const shopObjectId = toObjectId(shopId, "shop");
+  const categoryObjectId = toObjectId(payload.categoryId, "category");
 
   // ----------------------------------------------------
-  // Check category exists and is active
+  // Check category exists in this shop and is active
   // ----------------------------------------------------
 
   const category = await Category.findOne({
-    _id: payload.categoryId,
+    _id: categoryObjectId,
+    shopId: shopObjectId,
     isActive: true,
   });
 
   if (!category) {
-    throw new Error("Category not found or inactive");
+    throw new Error("Category not found or inactive in this shop");
   }
 
   // ----------------------------------------------------
-  // Prevent duplicate active product names
+  // Prevent duplicate active product names in this shop
   // ----------------------------------------------------
 
   const existingProduct = await Product.findOne({
+    shopId: shopObjectId,
     name: payload.name,
     isActive: true,
   });
 
   if (existingProduct) {
-    throw new Error("A product with this name already exists");
+    throw new Error("A product with this name already exists in this shop");
   }
 
   // ----------------------------------------------------
-  // Generate unique SKU
+  // Generate unique SKU within this shop
   // ----------------------------------------------------
 
   let sku = generateSku(payload.name);
 
   let skuExists = await Product.findOne({
+    shopId: shopObjectId,
     sku,
   });
 
   while (skuExists) {
     sku = generateSku(payload.name);
-
     skuExists = await Product.findOne({
+      shopId: shopObjectId,
       sku,
     });
   }
@@ -83,30 +90,20 @@ export const createProduct = async (payload: ICreateProduct) => {
   // ----------------------------------------------------
 
   const product = await Product.create({
+    shopId: shopObjectId,
     name: payload.name,
-
-    categoryId: new mongoose.Types.ObjectId(payload.categoryId),
-
+    categoryId: categoryObjectId,
     purchasePrice: payload.purchasePrice,
-
     sellingPrice: payload.sellingPrice,
-
     quantity: payload.quantity,
-
     lowStockThreshold: payload.lowStockThreshold ?? 5,
-
-    description: payload.description,
-
-    image: payload.image,
-
+    ...(payload.description !== undefined
+      ? { description: payload.description }
+      : {}),
+    ...(payload.image !== undefined ? { image: payload.image } : {}),
     sku,
-
     isActive: true,
   });
-
-  // ----------------------------------------------------
-  // Return product with category
-  // ----------------------------------------------------
 
   return product.populate({
     path: "categoryId",
@@ -118,9 +115,11 @@ export const createProduct = async (payload: ICreateProduct) => {
 // GET ALL PRODUCTS
 // ======================================================
 
-export const getAllProducts = async () => {
+export const getAllProducts = async (shopId: string) => {
+  const shopObjectId = toObjectId(shopId, "shop");
+
   const products = await Product.find({
-    // isActive: true,
+    shopId: shopObjectId,
   })
     .populate({
       path: "categoryId",
@@ -137,22 +136,13 @@ export const getAllProducts = async () => {
 // GET SINGLE PRODUCT
 // ======================================================
 
-export const getProductById = async (productId: string) => {
-  // ----------------------------------------------------
-  // Check product ID format
-  // ----------------------------------------------------
-
-  if (!mongoose.Types.ObjectId.isValid(productId)) {
-    throw new Error("Invalid product ID");
-  }
-
-  // ----------------------------------------------------
-  // Find product
-  // ----------------------------------------------------
+export const getProductById = async (shopId: string, productId: string) => {
+  const shopObjectId = toObjectId(shopId, "shop");
+  const productObjectId = toObjectId(productId, "product");
 
   const product = await Product.findOne({
-    _id: productId,
-    // isActive: true,
+    _id: productObjectId,
+    shopId: shopObjectId,
   }).populate({
     path: "categoryId",
     select: "name isActive",
@@ -170,33 +160,38 @@ export const getProductById = async (productId: string) => {
 // ======================================================
 
 export const updateProduct = async (
+  shopId: string,
   productId: string,
   payload: IUpdateProduct,
 ) => {
-  // ----------------------------------------------------
-  // Check product ID format
-  // ----------------------------------------------------
+  const shopObjectId = toObjectId(shopId, "shop");
+  const productObjectId = toObjectId(productId, "product");
 
-  if (!mongoose.Types.ObjectId.isValid(productId)) {
-    throw new Error("Invalid product ID");
+  const currentProduct = await Product.findOne({
+    _id: productObjectId,
+    shopId: shopObjectId,
+  });
+
+  if (!currentProduct) {
+    throw new Error("Product not found");
   }
 
   // ----------------------------------------------------
-  // Prevent duplicate product names
+  // Prevent duplicate active product names in this shop
   // ----------------------------------------------------
 
-  if (payload.name) {
+  if (payload.name !== undefined) {
     const existingProduct = await Product.findOne({
+      shopId: shopObjectId,
       name: payload.name,
       isActive: true,
-
       _id: {
-        $ne: productId,
+        $ne: productObjectId,
       },
     });
 
     if (existingProduct) {
-      throw new Error("A product with this name already exists");
+      throw new Error("A product with this name already exists in this shop");
     }
   }
 
@@ -204,35 +199,60 @@ export const updateProduct = async (
   // Check category if category is being changed
   // ----------------------------------------------------
 
-  if (payload.categoryId) {
-    if (!mongoose.Types.ObjectId.isValid(payload.categoryId)) {
-      throw new Error("Invalid category ID");
-    }
+  let nextCategoryId: Types.ObjectId | undefined;
+  if (payload.categoryId !== undefined) {
+    nextCategoryId = toObjectId(payload.categoryId, "category");
 
     const category = await Category.findOne({
-      _id: payload.categoryId,
+      _id: nextCategoryId,
+      shopId: shopObjectId,
       isActive: true,
     });
 
     if (!category) {
-      throw new Error("Category not found or inactive");
+      throw new Error("Category not found or inactive in this shop");
     }
+  }
+
+  // ----------------------------------------------------
+  // Validate sellingPrice >= purchasePrice when updated
+  // ----------------------------------------------------
+
+  const nextPurchasePrice =
+    payload.purchasePrice !== undefined
+      ? payload.purchasePrice
+      : currentProduct.purchasePrice;
+  const nextSellingPrice =
+    payload.sellingPrice !== undefined
+      ? payload.sellingPrice
+      : currentProduct.sellingPrice;
+
+  if (nextSellingPrice < nextPurchasePrice) {
+    throw new Error("Selling price cannot be lower than purchase price");
   }
 
   // ----------------------------------------------------
   // Prepare update data
   // ----------------------------------------------------
 
-  const updateData: Record<string, unknown> = {
-    ...payload,
-  };
-
-  // Convert category ID string
-  // into MongoDB ObjectId
-
-  if (payload.categoryId) {
-    updateData.categoryId = new mongoose.Types.ObjectId(payload.categoryId);
+  const updateData: Record<string, unknown> = {};
+  if (payload.name !== undefined) updateData.name = payload.name;
+  if (nextCategoryId !== undefined) updateData.categoryId = nextCategoryId;
+  if (payload.purchasePrice !== undefined) {
+    updateData.purchasePrice = payload.purchasePrice;
   }
+  if (payload.sellingPrice !== undefined) {
+    updateData.sellingPrice = payload.sellingPrice;
+  }
+  if (payload.quantity !== undefined) updateData.quantity = payload.quantity;
+  if (payload.lowStockThreshold !== undefined) {
+    updateData.lowStockThreshold = payload.lowStockThreshold;
+  }
+  if (payload.description !== undefined) {
+    updateData.description = payload.description;
+  }
+  if (payload.image !== undefined) updateData.image = payload.image;
+  if (payload.isActive !== undefined) updateData.isActive = payload.isActive;
 
   // ----------------------------------------------------
   // Update product
@@ -240,12 +260,10 @@ export const updateProduct = async (
 
   const product = await Product.findOneAndUpdate(
     {
-      _id: productId,
-      // isActive: true,
+      _id: productObjectId,
+      shopId: shopObjectId,
     },
-
     updateData,
-
     {
       new: true,
       runValidators: true,
@@ -266,29 +284,19 @@ export const updateProduct = async (
 // DEACTIVATE PRODUCT
 // ======================================================
 
-export const deleteProduct = async (productId: string) => {
-  // ----------------------------------------------------
-  // Check product ID format
-  // ----------------------------------------------------
-
-  if (!mongoose.Types.ObjectId.isValid(productId)) {
-    throw new Error("Invalid product ID");
-  }
-
-  // ----------------------------------------------------
-  // Deactivate product
-  // ----------------------------------------------------
+export const deleteProduct = async (shopId: string, productId: string) => {
+  const shopObjectId = toObjectId(shopId, "shop");
+  const productObjectId = toObjectId(productId, "product");
 
   const product = await Product.findOneAndUpdate(
     {
-      _id: productId,
+      _id: productObjectId,
+      shopId: shopObjectId,
       isActive: true,
     },
-
     {
       isActive: false,
     },
-
     {
       new: true,
       runValidators: true,

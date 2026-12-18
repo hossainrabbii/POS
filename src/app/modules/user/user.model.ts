@@ -1,13 +1,8 @@
 import { Schema, model } from "mongoose";
-
-import type { IUser, IUserRole, IUserStatus } from "./user.interface.js";
+import type { IUser, IUserStatus } from "./user.interface.js";
 
 const userSchema = new Schema<IUser>(
   {
-    // ==================================================
-    // NAME
-    // ==================================================
-
     name: {
       type: String,
       required: true,
@@ -15,11 +10,6 @@ const userSchema = new Schema<IUser>(
       minlength: 2,
       maxlength: 50,
     },
-
-    // ==================================================
-    // EMAIL
-    // ==================================================
-
     email: {
       type: String,
       required: true,
@@ -27,39 +17,39 @@ const userSchema = new Schema<IUser>(
       lowercase: true,
       trim: true,
     },
-
-    // ==================================================
-    // PASSWORD
-    // ==================================================
-
     password: {
       type: String,
       required: true,
       minlength: 6,
       select: false,
     },
-
-    // ==================================================
-    // ROLE
-    // ==================================================
-
-    role: {
+    phone: {
       type: String,
-      enum: ["OWNER", "EMPLOYEE"] satisfies IUserRole[],
-      default: "OWNER",
+      trim: true,
     },
-
-    // ==================================================
-    // STATUS
-    // ==================================================
-
+    alternativePhone: {
+      type: String,
+      trim: true,
+    },
+    address: {
+      type: String,
+      trim: true,
+      maxlength: 300,
+    },
     status: {
       type: String,
       enum: ["ACTIVE", "INACTIVE"] satisfies IUserStatus[],
       default: "ACTIVE",
     },
+    passwordResetToken: {
+      type: String,
+      select: false,
+    },
+    passwordResetExpires: {
+      type: Date,
+      select: false,
+    },
   },
-
   {
     timestamps: true,
   },

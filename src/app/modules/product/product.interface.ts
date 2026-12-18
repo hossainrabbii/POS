@@ -1,6 +1,7 @@
 import type { Types } from "mongoose";
 
 export interface IProduct {
+  shopId: Types.ObjectId;
   name: string;
   sku: string;
   categoryId: Types.ObjectId;

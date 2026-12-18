@@ -1,5 +1,4 @@
 import type { NextFunction, Request, Response } from "express";
-
 import jwt from "jsonwebtoken";
 import appConfig from "../appConfig/index.js";
 import type { IAccessTokenPayload } from "../modules/auth/auth.interface.js";
@@ -10,7 +9,6 @@ import type { IAccessTokenPayload } from "../modules/auth/auth.interface.js";
 
 export interface AuthenticatedRequest extends Request {
   userId?: string | undefined;
-  role?: IAccessTokenPayload["role"] | undefined;
 }
 
 // ======================================================
@@ -24,20 +22,12 @@ const authMiddleware = (
 ) => {
   const authorization = req.headers.authorization;
 
-  // ----------------------------------------------------
-  // Authorization header
-  // ----------------------------------------------------
-
   if (!authorization) {
     return res.status(401).json({
       success: false,
       message: "No authorization header provided",
     });
   }
-
-  // ----------------------------------------------------
-  // Bearer token
-  // ----------------------------------------------------
 
   const [type, token] = authorization.split(" ");
 
@@ -49,22 +39,12 @@ const authMiddleware = (
   }
 
   try {
-    // --------------------------------------------------
-    // Verify access token
-    // --------------------------------------------------
-
     const decoded = jwt.verify(
       token,
       appConfig.access_token_secret,
     ) as IAccessTokenPayload;
 
-    // --------------------------------------------------
-    // Attach authenticated user
-    // --------------------------------------------------
-
     req.userId = decoded.userId;
-
-    req.role = decoded.role;
     next();
   } catch {
     return res.status(401).json({

@@ -1,4 +1,5 @@
-import type { Request, Response } from "express";
+import type { Response } from "express";
+import type { ShopRequest } from "../../middlewares/shopContext.middleware.js";
 
 import {
   createProduct,
@@ -7,7 +8,6 @@ import {
   getProductById,
   updateProduct,
 } from "./product.service.js";
-
 import {
   createProductValidation,
   updateProductValidation,
@@ -17,9 +17,17 @@ import {
 // CREATE
 // ======================================================
 
-export const createProductController = async (req: Request, res: Response) => {
+export const createProductController = async (
+  req: ShopRequest,
+  res: Response,
+) => {
+  if (!req.shopContext) {
+    return res.status(401).json({ success: false, message: "Unauthorized" });
+  }
+
   const data = createProductValidation.parse(req.body);
-  const product = await createProduct(data);
+  const product = await createProduct(req.shopContext.shopId, data);
+
   res.status(201).json({
     success: true,
     message: "Product created successfully",
@@ -31,8 +39,15 @@ export const createProductController = async (req: Request, res: Response) => {
 // GET ALL
 // ======================================================
 
-export const getAllProductsController = async (req: Request, res: Response) => {
-  const products = await getAllProducts();
+export const getAllProductsController = async (
+  req: ShopRequest,
+  res: Response,
+) => {
+  if (!req.shopContext) {
+    return res.status(401).json({ success: false, message: "Unauthorized" });
+  }
+
+  const products = await getAllProducts(req.shopContext.shopId);
 
   res.status(200).json({
     success: true,
@@ -45,8 +60,18 @@ export const getAllProductsController = async (req: Request, res: Response) => {
 // GET SINGLE
 // ======================================================
 
-export const getProductByIdController = async (req: Request, res: Response) => {
-  const product = await getProductById(req.params.id as string);
+export const getProductByIdController = async (
+  req: ShopRequest,
+  res: Response,
+) => {
+  if (!req.shopContext) {
+    return res.status(401).json({ success: false, message: "Unauthorized" });
+  }
+
+  const product = await getProductById(
+    req.shopContext.shopId,
+    req.params.id as string,
+  );
 
   res.status(200).json({
     success: true,
@@ -59,10 +84,20 @@ export const getProductByIdController = async (req: Request, res: Response) => {
 // UPDATE
 // ======================================================
 
-export const updateProductController = async (req: Request, res: Response) => {
-  const data = updateProductValidation.parse(req.body);
+export const updateProductController = async (
+  req: ShopRequest,
+  res: Response,
+) => {
+  if (!req.shopContext) {
+    return res.status(401).json({ success: false, message: "Unauthorized" });
+  }
 
-  const product = await updateProduct(req.params.id as string, data);
+  const data = updateProductValidation.parse(req.body);
+  const product = await updateProduct(
+    req.shopContext.shopId,
+    req.params.id as string,
+    data,
+  );
 
   res.status(200).json({
     success: true,
@@ -75,8 +110,15 @@ export const updateProductController = async (req: Request, res: Response) => {
 // DELETE / DEACTIVATE
 // ======================================================
 
-export const deleteProductController = async (req: Request, res: Response) => {
-  await deleteProduct(req.params.id as string);
+export const deleteProductController = async (
+  req: ShopRequest,
+  res: Response,
+) => {
+  if (!req.shopContext) {
+    return res.status(401).json({ success: false, message: "Unauthorized" });
+  }
+
+  await deleteProduct(req.shopContext.shopId, req.params.id as string);
 
   res.status(200).json({
     success: true,

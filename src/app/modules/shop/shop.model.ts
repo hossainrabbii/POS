@@ -1,13 +1,8 @@
 import { Schema, model } from "mongoose";
-
 import type { IShop } from "./shop.interface.js";
 
 const shopSchema = new Schema<IShop>(
   {
-    // ==================================================
-    // SHOP NAME
-    // ==================================================
-
     name: {
       type: String,
       required: true,
@@ -15,77 +10,50 @@ const shopSchema = new Schema<IShop>(
       minlength: 2,
       maxlength: 100,
     },
-
-    // ==================================================
-    // LOGO
-    // ==================================================
-
+    joinCode: {
+      type: String,
+      required: true,
+      unique: true,
+      uppercase: true,
+      trim: true,
+    },
+    createdBy: {
+      type: Schema.Types.ObjectId,
+      ref: "User",
+      required: true,
+      index: true,
+    },
     logo: {
       type: String,
       trim: true,
     },
-
-    // ==================================================
-    // PHONE
-    // ==================================================
-
     phone: {
       type: String,
       trim: true,
     },
-
-    // ==================================================
-    // ALTERNATIVE PHONE
-    // ==================================================
-
     alternativePhone: {
       type: String,
       trim: true,
     },
-
-    // ==================================================
-    // EMAIL
-    // ==================================================
-
     email: {
       type: String,
       trim: true,
       lowercase: true,
     },
-
-    // ==================================================
-    // ADDRESS
-    // ==================================================
-
     address: {
       type: String,
       trim: true,
       maxlength: 300,
     },
-
-    // ==================================================
-    // CITY
-    // ==================================================
-
     city: {
       type: String,
       trim: true,
       maxlength: 100,
     },
-
-    // ==================================================
-    // WEBSITE
-    // ==================================================
-
     website: {
       type: String,
       trim: true,
     },
-
-    // ==================================================
-    // RECEIPT FOOTER
-    // ==================================================
-
     receiptFooter: {
       type: String,
       trim: true,

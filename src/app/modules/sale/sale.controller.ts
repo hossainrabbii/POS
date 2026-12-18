@@ -1,6 +1,5 @@
 import type { Response } from "express";
-
-import type { AuthenticatedRequest } from "../../middlewares/authMiddleware.js";
+import type { ShopRequest } from "../../middlewares/shopContext.middleware.js";
 
 import {
   addSalePaymentValidation,
@@ -8,7 +7,6 @@ import {
   getAllSalesValidation,
   getSalesStatisticsValidation,
 } from "./sale.validation.js";
-
 import {
   addSalePayment,
   createSale,
@@ -22,35 +20,18 @@ import {
 // ======================================================
 
 export const createSaleController = async (
-  req: AuthenticatedRequest,
+  req: ShopRequest,
   res: Response,
 ) => {
-  // --------------------------------------------------
-  // Authentication
-  // --------------------------------------------------
-
-  if (!req.userId) {
+  if (!req.userId || !req.shopContext) {
     return res.status(401).json({
       success: false,
       message: "Unauthorized",
     });
   }
 
-  // --------------------------------------------------
-  // Validate request body
-  // --------------------------------------------------
-
   const data = createSaleValidation.parse(req.body);
-
-  // --------------------------------------------------
-  // Create sale
-  // --------------------------------------------------
-
-  const result = await createSale(data, req.userId);
-
-  // --------------------------------------------------
-  // Response
-  // --------------------------------------------------
+  const result = await createSale(req.shopContext.shopId, data, req.userId);
 
   return res.status(201).json({
     success: true,
@@ -64,31 +45,19 @@ export const createSaleController = async (
 // ======================================================
 
 export const getAllSalesController = async (
-  req: AuthenticatedRequest,
+  req: ShopRequest,
   res: Response,
 ) => {
-  // --------------------------------------------------
-  // Authentication
-  // --------------------------------------------------
-
-  if (!req.userId) {
+  if (!req.userId || !req.shopContext) {
     return res.status(401).json({
       success: false,
       message: "Unauthorized",
     });
   }
 
-  // --------------------------------------------------
-  // Validate query parameters
-  // --------------------------------------------------
-
   const query = getAllSalesValidation.parse(req.query);
-
-  // --------------------------------------------------
-  // Get sales
-  // --------------------------------------------------
-
   const result = await getAllSales(
+    req.shopContext.shopId,
     query.page,
     query.limit,
     query.search,
@@ -98,55 +67,36 @@ export const getAllSalesController = async (
     query.to,
   );
 
-  // --------------------------------------------------
-  // Response
-  // --------------------------------------------------
-
   return res.status(200).json({
     success: true,
     message: "Sales fetched successfully",
     data: result,
   });
 };
+
 // ======================================================
 // GET SALES STATISTICS
 // ======================================================
 
 export const getSalesStatisticsController = async (
-  req: AuthenticatedRequest,
+  req: ShopRequest,
   res: Response,
 ) => {
-  // --------------------------------------------------
-  // Authentication
-  // --------------------------------------------------
-
-  if (!req.userId) {
+  if (!req.userId || !req.shopContext) {
     return res.status(401).json({
       success: false,
       message: "Unauthorized",
     });
   }
 
-  // --------------------------------------------------
-  // Validate query parameters
-  // --------------------------------------------------
-
   const query = getSalesStatisticsValidation.parse(req.query);
-
-  // --------------------------------------------------
-  // Get statistics
-  // --------------------------------------------------
-
   const result = await getSalesStatistics(
+    req.shopContext.shopId,
     query.period,
     query.year,
     query.from,
     query.to,
   );
-
-  // --------------------------------------------------
-  // Response
-  // --------------------------------------------------
 
   return res.status(200).json({
     success: true,
@@ -154,28 +104,21 @@ export const getSalesStatisticsController = async (
     data: result,
   });
 };
+
 // ======================================================
 // GET SINGLE SALE
 // ======================================================
 
 export const getSaleByIdController = async (
-  req: AuthenticatedRequest,
+  req: ShopRequest,
   res: Response,
 ) => {
-  // --------------------------------------------------
-  // Authentication
-  // --------------------------------------------------
-
-  if (!req.userId) {
+  if (!req.userId || !req.shopContext) {
     return res.status(401).json({
       success: false,
       message: "Unauthorized",
     });
   }
-
-  // --------------------------------------------------
-  // Sale ID
-  // --------------------------------------------------
 
   const saleId = Array.isArray(req.params.saleId)
     ? req.params.saleId[0]
@@ -188,16 +131,7 @@ export const getSaleByIdController = async (
     });
   }
 
-  // --------------------------------------------------
-  // Get sale
-  // --------------------------------------------------
-
-  const result = await getSaleById(saleId);
-
-  // --------------------------------------------------
-  // Response
-  // --------------------------------------------------
-
+  const result = await getSaleById(req.shopContext.shopId, saleId);
   return res.status(200).json({
     success: true,
     message: "Sale fetched successfully",
@@ -210,23 +144,15 @@ export const getSaleByIdController = async (
 // ======================================================
 
 export const addSalePaymentController = async (
-  req: AuthenticatedRequest,
+  req: ShopRequest,
   res: Response,
 ) => {
-  // --------------------------------------------------
-  // Authentication
-  // --------------------------------------------------
-
-  if (!req.userId) {
+  if (!req.userId || !req.shopContext) {
     return res.status(401).json({
       success: false,
       message: "Unauthorized",
     });
   }
-
-  // --------------------------------------------------
-  // Sale ID
-  // --------------------------------------------------
 
   const saleId = Array.isArray(req.params.saleId)
     ? req.params.saleId[0]
@@ -239,21 +165,13 @@ export const addSalePaymentController = async (
     });
   }
 
-  // --------------------------------------------------
-  // Validate body
-  // --------------------------------------------------
-
   const data = addSalePaymentValidation.parse(req.body);
-
-  // --------------------------------------------------
-  // Add payment
-  // --------------------------------------------------
-
-  const result = await addSalePayment(saleId, data, req.userId);
-
-  // --------------------------------------------------
-  // Response
-  // --------------------------------------------------
+  const result = await addSalePayment(
+    req.shopContext.shopId,
+    saleId,
+    data,
+    req.userId,
+  );
 
   return res.status(200).json({
     success: true,

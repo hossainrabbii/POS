@@ -4,6 +4,13 @@ import type { IProduct } from "./product.interface.js";
 
 const productSchema = new Schema<IProduct>(
   {
+    shopId: {
+      type: Schema.Types.ObjectId,
+      ref: "Shop",
+      required: true,
+      index: true,
+    },
+
     name: {
       type: String,
       required: true,
@@ -15,7 +22,6 @@ const productSchema = new Schema<IProduct>(
     sku: {
       type: String,
       required: true,
-      unique: true,
       trim: true,
       uppercase: true,
     },
@@ -69,10 +75,12 @@ const productSchema = new Schema<IProduct>(
       default: true,
     },
   },
-
   {
     timestamps: true,
   },
 );
+
+productSchema.index({ shopId: 1, sku: 1 }, { unique: true });
+productSchema.index({ shopId: 1, createdAt: -1 });
 
 export const Product = model<IProduct>("Product", productSchema);

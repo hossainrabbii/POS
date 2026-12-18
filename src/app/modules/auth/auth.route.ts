@@ -4,7 +4,7 @@ import authMiddleware from "../../middlewares/authMiddleware.js";
 
 import {
   forgotPasswordController,
-  getMe,
+  // getMe,
   login,
   logout,
   refreshToken,
@@ -31,7 +31,7 @@ router.post("/refresh-token", refreshToken);
 router.post("/logout", logout);
 
 // Protected route
-router.get("/me", authMiddleware, getMe);
+// router.get("/me", authMiddleware, getMe);
 
 // Password reset
 router.post("/forgot-password", forgotPasswordController);

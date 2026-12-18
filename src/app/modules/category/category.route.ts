@@ -1,7 +1,6 @@
 import { Router } from "express";
-
 import authMiddleware from "../../middlewares/authMiddleware.js";
-
+import shopContextMiddleware from "../../middlewares/shopContext.middleware.js";
 import {
   createCategoryController,
   deleteCategoryController,
@@ -12,25 +11,13 @@ import {
 
 const router = Router();
 
-// ======================================================
-// ALL PRODUCT ROUTES REQUIRE VALID ACCESS TOKEN
-// ======================================================
-
 router.use(authMiddleware);
+router.use(shopContextMiddleware);
 
-// CREATE
 router.post("/", createCategoryController);
-
-// GET ALL
 router.get("/", getAllCategoriesController);
-
-// GET ONE
 router.get("/:id", getCategoryByIdController);
-
-// UPDATE
 router.patch("/:id", updateCategoryController);
-
-// DELETE / DEACTIVATE
 router.delete("/:id", deleteCategoryController);
 
 export default router;

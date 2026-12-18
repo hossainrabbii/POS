@@ -1,5 +1,5 @@
-import type { Request, Response } from "express";
-
+import type { Response } from "express";
+import type { ShopRequest } from "../../middlewares/shopContext.middleware.js";
 import {
   createCategory,
   deleteCategory,
@@ -7,7 +7,6 @@ import {
   getCategoryById,
   updateCategory,
 } from "./category.service.js";
-
 import {
   createCategoryValidation,
   updateCategoryValidation,
@@ -17,16 +16,20 @@ import {
 // CREATE
 // ======================================================
 
-export const createCategoryController = async (req: Request, res: Response) => {
-  const data = createCategoryValidation.parse(req.body);
+export const createCategoryController = async (
+  req: ShopRequest,
+  res: Response,
+) => {
+  if (!req.shopContext) {
+    return res.status(401).json({ success: false, message: "Unauthorized" });
+  }
 
-  const category = await createCategory(data);
+  const data = createCategoryValidation.parse(req.body);
+  const category = await createCategory(req.shopContext.shopId, data);
 
   res.status(201).json({
     success: true,
-
     message: "Category created successfully",
-
     data: category,
   });
 };
@@ -36,16 +39,18 @@ export const createCategoryController = async (req: Request, res: Response) => {
 // ======================================================
 
 export const getAllCategoriesController = async (
-  req: Request,
+  req: ShopRequest,
   res: Response,
 ) => {
-  const categories = await getAllCategories();
+  if (!req.shopContext) {
+    return res.status(401).json({ success: false, message: "Unauthorized" });
+  }
+
+  const categories = await getAllCategories(req.shopContext.shopId);
 
   res.status(200).json({
     success: true,
-
     message: "Categories retrieved successfully",
-
     data: categories,
   });
 };
@@ -55,16 +60,21 @@ export const getAllCategoriesController = async (
 // ======================================================
 
 export const getCategoryByIdController = async (
-  req: Request,
+  req: ShopRequest,
   res: Response,
 ) => {
-  const category = await getCategoryById(req.params.id as string);
+  if (!req.shopContext) {
+    return res.status(401).json({ success: false, message: "Unauthorized" });
+  }
+
+  const category = await getCategoryById(
+    req.shopContext.shopId,
+    req.params.id as string,
+  );
 
   res.status(200).json({
     success: true,
-
     message: "Category retrieved successfully",
-
     data: category,
   });
 };
@@ -73,16 +83,24 @@ export const getCategoryByIdController = async (
 // UPDATE
 // ======================================================
 
-export const updateCategoryController = async (req: Request, res: Response) => {
-  const data = updateCategoryValidation.parse(req.body);
+export const updateCategoryController = async (
+  req: ShopRequest,
+  res: Response,
+) => {
+  if (!req.shopContext) {
+    return res.status(401).json({ success: false, message: "Unauthorized" });
+  }
 
-  const category = await updateCategory(req.params.id as string, data);
+  const data = updateCategoryValidation.parse(req.body);
+  const category = await updateCategory(
+    req.shopContext.shopId,
+    req.params.id as string,
+    data,
+  );
 
   res.status(200).json({
     success: true,
-
     message: "Category updated successfully",
-
     data: category,
   });
 };
@@ -91,12 +109,18 @@ export const updateCategoryController = async (req: Request, res: Response) => {
 // DELETE
 // ======================================================
 
-export const deleteCategoryController = async (req: Request, res: Response) => {
-  await deleteCategory(req.params.id as string);
+export const deleteCategoryController = async (
+  req: ShopRequest,
+  res: Response,
+) => {
+  if (!req.shopContext) {
+    return res.status(401).json({ success: false, message: "Unauthorized" });
+  }
+
+  await deleteCategory(req.shopContext.shopId, req.params.id as string);
 
   res.status(200).json({
     success: true,
-
     message: "Category deactivated successfully",
   });
 };

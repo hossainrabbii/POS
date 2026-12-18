@@ -1,4 +1,7 @@
+import type { Types } from "mongoose";
+
 export interface ICategory {
+  shopId: Types.ObjectId;
   name: string;
   description?: string | undefined;
   isActive: boolean;

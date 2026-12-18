@@ -3,6 +3,13 @@ import { Product } from "../product/product.model.js";
 import { Sale } from "./sale.model.js";
 import type { IAddSalePayment, ICreateSale, ISale } from "./sale.interface.js";
 
+const toObjectId = (id: string, label: string): Types.ObjectId => {
+  if (!Types.ObjectId.isValid(id)) {
+    throw new Error(`Invalid ${label} ID`);
+  }
+  return new Types.ObjectId(id);
+};
+
 // ======================================================
 // GENERATE INVOICE NUMBER
 // ======================================================
@@ -21,19 +28,18 @@ const generateInvoiceNumber = (): string => {
 // ======================================================
 
 export const createSale = async (
+  shopId: string,
   data: ICreateSale,
   userId: string,
 ): Promise<ISale> => {
-  if (!Types.ObjectId.isValid(userId)) {
-    throw new Error("Invalid authenticated user ID");
-  }
+  const shopObjectId = toObjectId(shopId, "shop");
+  const userObjectId = toObjectId(userId, "user");
 
   // --------------------------------------------------
   // Validate duplicate products
   // --------------------------------------------------
 
   const productIds = data.items.map((item) => item.productId);
-
   const uniqueProductIds = new Set(productIds);
 
   if (uniqueProductIds.size !== productIds.length) {
@@ -42,38 +48,27 @@ export const createSale = async (
     );
   }
 
-  // --------------------------------------------------
-  // Validate product IDs
-  // --------------------------------------------------
-
   for (const productId of productIds) {
     if (!Types.ObjectId.isValid(productId)) {
       throw new Error(`Invalid product ID: ${productId}`);
     }
   }
 
-  // ==================================================
-  // START TRANSACTION
-  // ==================================================
-
   const session = await Sale.startSession();
-
   session.startTransaction();
 
   try {
     const saleItems = [];
-
     let subtotal = 0;
 
-    // ==================================================
-    // PROCESS PRODUCTS
-    // ==================================================
-
     for (const item of data.items) {
-      const product = await Product.findById(item.productId).session(session);
+      const product = await Product.findOne({
+        _id: new Types.ObjectId(item.productId),
+        shopId: shopObjectId,
+      }).session(session);
 
       if (!product) {
-        throw new Error(`Product not found: ${item.productId}`);
+        throw new Error(`Product not found in this shop: ${item.productId}`);
       }
 
       if (!product.isActive) {
@@ -98,26 +93,20 @@ export const createSale = async (
               warrantyMonths: item.warrantyMonths,
             }
           : {}),
-
         subtotal: itemSubtotal,
       });
 
       subtotal += itemSubtotal;
 
-      // ------------------------------------------------
-      // Decrease stock safely
-      // ------------------------------------------------
-
       const updatedProduct = await Product.findOneAndUpdate(
         {
           _id: product._id,
-
+          shopId: shopObjectId,
           quantity: {
             $gte: item.quantity,
           },
           isActive: true,
         },
-
         {
           $inc: {
             quantity: -item.quantity,
@@ -134,41 +123,20 @@ export const createSale = async (
       }
     }
 
-    // ==================================================
-    // DISCOUNT
-    // ==================================================
-
     const discount = data.discount ?? 0;
 
     if (discount > subtotal) {
       throw new Error("Discount cannot be greater than subtotal");
     }
 
-    // ==================================================
-    // TOTAL
-    // ==================================================
-
     const totalAmount = subtotal - discount;
-
-    // ==================================================
-    // PAID AMOUNT
-    // ==================================================
-
     const paidAmount = data.paidAmount;
 
     if (paidAmount > totalAmount) {
       throw new Error("Paid amount cannot be greater than total amount");
     }
 
-    // ==================================================
-    // DUE AMOUNT
-    // ==================================================
-
     const dueAmount = totalAmount - paidAmount;
-
-    // ==================================================
-    // DUE COMMITMENT
-    // ==================================================
 
     if (data.dueCommitmentMonths !== undefined && dueAmount === 0) {
       throw new Error(
@@ -176,36 +144,37 @@ export const createSale = async (
       );
     }
 
-    // ==================================================
-    // GENERATE INVOICE NUMBER
-    // ==================================================
+    let invoiceNumber = generateInvoiceNumber();
+    let invoiceExists = await Sale.findOne({
+      shopId: shopObjectId,
+      invoiceNumber,
+    }).session(session);
 
-    const invoiceNumber = generateInvoiceNumber();
-
-    // ==================================================
-    // INITIAL PAYMENT HISTORY
-    // ==================================================
+    while (invoiceExists) {
+      invoiceNumber = generateInvoiceNumber();
+      invoiceExists = await Sale.findOne({
+        shopId: shopObjectId,
+        invoiceNumber,
+      }).session(session);
+    }
 
     const payments =
       paidAmount > 0
         ? [
             {
               amount: paidAmount,
-              receivedBy: new Types.ObjectId(userId),
+              receivedBy: userObjectId,
               paidAt: new Date(),
             },
           ]
         : [];
 
-    // ==================================================
-    // CREATE SALE
-    // ==================================================
-
     const createdSales = await Sale.create(
       [
         {
+          shopId: shopObjectId,
           invoiceNumber,
-          soldBy: new Types.ObjectId(userId),
+          soldBy: userObjectId,
           customer: data.customer,
           items: saleItems,
           subtotal,
@@ -232,27 +201,16 @@ export const createSale = async (
       throw new Error("Failed to create sale");
     }
 
-    // ==================================================
-    // COMMIT TRANSACTION
-    // ==================================================
-
     await session.commitTransaction();
-
-    // ==================================================
-    // POPULATE
-    // ==================================================
-
     await sale.populate([
       {
         path: "soldBy",
         select: "name email role",
       },
-
       {
         path: "items.product",
         select: "name sku",
       },
-
       {
         path: "payments.receivedBy",
         select: "name email role",
@@ -262,7 +220,6 @@ export const createSale = async (
     return sale;
   } catch (error) {
     await session.abortTransaction();
-
     throw error;
   } finally {
     await session.endSession();
@@ -270,47 +227,31 @@ export const createSale = async (
 };
 
 // ======================================================
-// ADD PAYMENT TO EXISTING SALE
+// ADD SALE PAYMENT
 // ======================================================
 
 export const addSalePayment = async (
+  shopId: string,
   saleId: string,
   data: IAddSalePayment,
   userId: string,
 ): Promise<ISale> => {
-  // --------------------------------------------------
-  // Validate IDs
-  // --------------------------------------------------
+  const shopObjectId = toObjectId(shopId, "shop");
+  const saleObjectId = toObjectId(saleId, "sale");
+  const userObjectId = toObjectId(userId, "user");
 
-  if (!Types.ObjectId.isValid(saleId)) {
-    throw new Error("Invalid sale ID");
-  }
-
-  if (!Types.ObjectId.isValid(userId)) {
-    throw new Error("Invalid authenticated user ID");
-  }
-
-  // --------------------------------------------------
-  // Find sale
-  // --------------------------------------------------
-
-  const sale = await Sale.findById(saleId);
+  const sale = await Sale.findOne({
+    _id: saleObjectId,
+    shopId: shopObjectId,
+  });
 
   if (!sale) {
     throw new Error("Sale not found");
   }
 
-  // --------------------------------------------------
-  // Make sure there is due
-  // --------------------------------------------------
-
   if (sale.dueAmount <= 0) {
     throw new Error("This sale has no outstanding due amount");
   }
-
-  // --------------------------------------------------
-  // Prevent overpayment
-  // --------------------------------------------------
 
   if (data.amount > sale.dueAmount) {
     throw new Error(
@@ -318,44 +259,24 @@ export const addSalePayment = async (
     );
   }
 
-  // --------------------------------------------------
-  // Add payment
-  // --------------------------------------------------
-
   sale.payments.push({
     amount: data.amount,
-    receivedBy: new Types.ObjectId(userId),
+    receivedBy: userObjectId,
     paidAt: new Date(),
   });
-
-  // --------------------------------------------------
-  // Update totals
-  // --------------------------------------------------
-
   sale.paidAmount += data.amount;
   sale.dueAmount = sale.totalAmount - sale.paidAmount;
 
-  // --------------------------------------------------
-  // Save
-  // --------------------------------------------------
-
   await sale.save();
-
-  // --------------------------------------------------
-  // Populate
-  // --------------------------------------------------
-
   await sale.populate([
     {
       path: "soldBy",
       select: "name email role",
     },
-
     {
       path: "items.product",
       select: "name sku",
     },
-
     {
       path: "payments.receivedBy",
       select: "name email role",
@@ -365,11 +286,12 @@ export const addSalePayment = async (
   return sale;
 };
 
-// // ======================================================
+// ======================================================
 // GET ALL SALES
 // ======================================================
 
 export const getAllSales = async (
+  shopId: string,
   page: number,
   limit: number,
   search?: string,
@@ -378,21 +300,11 @@ export const getAllSales = async (
   from?: string,
   to?: string,
 ) => {
-  // --------------------------------------------------
-  // Pagination
-  // --------------------------------------------------
-
+  const shopObjectId = toObjectId(shopId, "shop");
   const skip = (page - 1) * limit;
-
-  // --------------------------------------------------
-  // Build query
-  // --------------------------------------------------
-
-  const query: Record<string, unknown> = {};
-
-  // --------------------------------------------------
-  // Search
-  // --------------------------------------------------
+  const query: Record<string, unknown> = {
+    shopId: shopObjectId,
+  };
 
   if (search) {
     query.$or = [
@@ -402,14 +314,12 @@ export const getAllSales = async (
           $options: "i",
         },
       },
-
       {
         "customer.name": {
           $regex: search,
           $options: "i",
         },
       },
-
       {
         "customer.phone": {
           $regex: search,
@@ -418,10 +328,6 @@ export const getAllSales = async (
       },
     ];
   }
-
-  // --------------------------------------------------
-  // Payment Status
-  // --------------------------------------------------
 
   if (paymentStatus === "PAID") {
     query.dueAmount = 0;
@@ -433,27 +339,15 @@ export const getAllSales = async (
     };
   }
 
-  // --------------------------------------------------
-  // Seller
-  // --------------------------------------------------
-
   if (soldBy) {
-    if (!Types.ObjectId.isValid(soldBy)) {
-      throw new Error("Invalid seller ID");
-    }
-    query.soldBy = new Types.ObjectId(soldBy);
+    query.soldBy = toObjectId(soldBy, "seller");
   }
-
-  // --------------------------------------------------
-  // Date Range
-  // --------------------------------------------------
 
   if (from || to) {
     const createdAt: Record<string, Date> = {};
 
     if (from) {
       const fromDate = new Date(from);
-
       if (Number.isNaN(fromDate.getTime())) {
         throw new Error("Invalid from date");
       }
@@ -463,7 +357,6 @@ export const getAllSales = async (
 
     if (to) {
       const toDate = new Date(to);
-
       if (Number.isNaN(toDate.getTime())) {
         throw new Error("Invalid to date");
       }
@@ -474,51 +367,32 @@ export const getAllSales = async (
     query.createdAt = createdAt;
   }
 
-  // --------------------------------------------------
-  // Fetch sales + total
-  // --------------------------------------------------
-
   const [sales, total] = await Promise.all([
     Sale.find(query)
-
       .populate({
         path: "soldBy",
         select: "name email role",
       })
-
       .populate({
         path: "items.product",
         select: "name sku",
       })
-
       .populate({
         path: "payments.receivedBy",
         select: "name email role",
       })
-
       .sort({
         createdAt: -1,
       })
-
       .skip(skip)
       .limit(limit)
       .lean(),
     Sale.countDocuments(query),
   ]);
 
-  // --------------------------------------------------
-  // Pagination
-  // --------------------------------------------------
-
   const totalPages = Math.ceil(total / limit);
-
-  // --------------------------------------------------
-  // Return
-  // --------------------------------------------------
-
   return {
     sales,
-
     pagination: {
       currentPage: page,
       limit,
@@ -534,20 +408,17 @@ export const getAllSales = async (
 // GET SINGLE SALE
 // ======================================================
 
-export const getSaleById = async (saleId: string): Promise<ISale> => {
-  // --------------------------------------------------
-  // Validate sale ID
-  // --------------------------------------------------
+export const getSaleById = async (
+  shopId: string,
+  saleId: string,
+): Promise<ISale> => {
+  const shopObjectId = toObjectId(shopId, "shop");
+  const saleObjectId = toObjectId(saleId, "sale");
 
-  if (!Types.ObjectId.isValid(saleId)) {
-    throw new Error("Invalid sale ID");
-  }
-
-  // --------------------------------------------------
-  // Find sale
-  // --------------------------------------------------
-
-  const sale = await Sale.findById(saleId)
+  const sale = await Sale.findOne({
+    _id: saleObjectId,
+    shopId: shopObjectId,
+  })
     .populate({
       path: "soldBy",
       select: "name email role",
@@ -561,17 +432,9 @@ export const getSaleById = async (saleId: string): Promise<ISale> => {
       select: "name email role",
     });
 
-  // --------------------------------------------------
-  // Sale not found
-  // --------------------------------------------------
-
   if (!sale) {
     throw new Error("Sale not found");
   }
-
-  // --------------------------------------------------
-  // Return sale
-  // --------------------------------------------------
 
   return sale;
 };
@@ -581,27 +444,19 @@ export const getSaleById = async (saleId: string): Promise<ISale> => {
 // ======================================================
 
 export const getSalesStatistics = async (
+  shopId: string,
   period?: "today" | "week" | "month" | "year" | "custom",
   year?: number,
   from?: string,
   to?: string,
 ) => {
-  // ==================================================
-  // MATCH CONDITIONS
-  // ==================================================
-
-  const match: Record<string, unknown> = {};
-
-  // ==================================================
-  // DATE RANGE
-  // ==================================================
+  const shopObjectId = toObjectId(shopId, "shop");
+  const match: Record<string, unknown> = {
+    shopId: shopObjectId,
+  };
 
   let fromDate: Date | undefined;
   let toDate: Date | undefined;
-
-  // ==================================================
-  // TODAY
-  // ==================================================
 
   if (period === "today") {
     fromDate = new Date();
@@ -609,35 +464,14 @@ export const getSalesStatistics = async (
     toDate = new Date();
     toDate.setHours(23, 59, 59, 999);
   }
-
-  // ==================================================
-  // LAST 7 DAYS
-  // ==================================================
-
   if (period === "week") {
     const now = new Date();
-
-    // Today is included.
-    //
-    // Example:
-    // Today = August 23
-    //
-    // From = August 17
-    // To   = August 23
-    //
-    // This gives exactly 7 calendar days.
-
     fromDate = new Date(now);
     fromDate.setDate(fromDate.getDate() - 6);
     fromDate.setHours(0, 0, 0, 0);
     toDate = new Date(now);
     toDate.setHours(23, 59, 59, 999);
   }
-
-  // ==================================================
-  // CURRENT MONTH
-  // ==================================================
-
   if (period === "month") {
     const now = new Date();
     fromDate = new Date(now.getFullYear(), now.getMonth(), 1);
@@ -645,93 +479,47 @@ export const getSalesStatistics = async (
     toDate = new Date(now);
     toDate.setHours(23, 59, 59, 999);
   }
-
-  // ==================================================
-  // YEAR
-  // ==================================================
-
   if (period === "year") {
     const selectedYear = year ?? new Date().getFullYear();
-
-    // ----------------------------------------------
-    // January 1
-    // ----------------------------------------------
-
     fromDate = new Date(selectedYear, 0, 1);
     fromDate.setHours(0, 0, 0, 0);
-
-    // ----------------------------------------------
-    // December 31
-    // ----------------------------------------------
-
     toDate = new Date(selectedYear, 11, 31);
     toDate.setHours(23, 59, 59, 999);
   }
-
-  // ==================================================
-  // CUSTOM DATE RANGE
-  // ==================================================
-
   if (period === "custom") {
     if (!from || !to) {
       throw new Error("Both from and to dates are required for custom period");
     }
-
     fromDate = new Date(from);
     toDate = new Date(to);
-
     if (Number.isNaN(fromDate.getTime())) {
       throw new Error("Invalid from date");
     }
-
     if (Number.isNaN(toDate.getTime())) {
       throw new Error("Invalid to date");
     }
-
     fromDate.setHours(0, 0, 0, 0);
-
     toDate.setHours(23, 59, 59, 999);
-
     if (fromDate > toDate) {
       throw new Error("From date cannot be greater than to date");
     }
   }
 
-  // ==================================================
-  // APPLY DATE FILTER
-  // ==================================================
-
   if (fromDate || toDate) {
     const createdAt: Record<string, Date> = {};
-
     if (fromDate) {
       createdAt.$gte = fromDate;
     }
-
     if (toDate) {
       createdAt.$lte = toDate;
     }
-
     match.createdAt = createdAt;
   }
 
-  // ==================================================
-  // AGGREGATION
-  // ==================================================
-
   const result = await Sale.aggregate([
-    // ------------------------------------------------
-    // Filter by date
-    // ------------------------------------------------
-
     {
       $match: match,
     },
-
-    // ------------------------------------------------
-    // Calculate total profit per sale
-    // ------------------------------------------------
-
     {
       $addFields: {
         saleProfit: {
@@ -757,11 +545,6 @@ export const getSalesStatistics = async (
         },
       },
     },
-
-    // ------------------------------------------------
-    // Group statistics
-    // ------------------------------------------------
-
     {
       $group: {
         _id: null,
@@ -784,10 +567,6 @@ export const getSalesStatistics = async (
     },
   ]);
 
-  // ==================================================
-  // NO SALES
-  // ==================================================
-
   if (!result[0]) {
     return {
       totalSales: 0,
@@ -797,10 +576,6 @@ export const getSalesStatistics = async (
       totalTransactions: 0,
     };
   }
-
-  // ==================================================
-  // RETURN STATISTICS
-  // ==================================================
 
   return {
     totalSales: result[0].totalSales,
