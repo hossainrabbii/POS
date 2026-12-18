@@ -13,7 +13,7 @@ app.use(
     origin:
       process.env.FRONTEND_URL ||
       "http://localhost:3000" ||
-      "https://shop-pos-xi.vercel.app",
+      "https://hisab-boxs.vercel.app",
     credentials: true,
   }),
 );
