@@ -35,6 +35,7 @@ export interface ISale extends Document {
   soldBy: Types.ObjectId;
   customer: ISaleCustomer;
   items: ISaleItem[];
+  warrantyConditions?: string[];
   subtotal: number;
   discount: number;
   totalAmount: number;
@@ -57,6 +58,7 @@ export interface ICreateSale {
     quantity: number;
     warrantyMonths?: number | undefined;
   }[];
+  warrantyConditions?: string[] | undefined;
   discount?: number | undefined;
   paidAmount: number;
   dueCommitmentMonths?: number | undefined;

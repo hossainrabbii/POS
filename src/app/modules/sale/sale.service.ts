@@ -54,6 +54,14 @@ export const createSale = async (
     }
   }
 
+  const normalizedConditions = Array.from(
+    new Set(
+      (data.warrantyConditions ?? [])
+        .map((condition) => condition.trim())
+        .filter((condition) => condition.length > 0),
+    ),
+  );
+
   const session = await Sale.startSession();
   session.startTransaction();
 
@@ -177,6 +185,7 @@ export const createSale = async (
           soldBy: userObjectId,
           customer: data.customer,
           items: saleItems,
+          warrantyConditions: normalizedConditions,
           subtotal,
           discount,
           totalAmount,

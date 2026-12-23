@@ -30,9 +30,18 @@ const saleItemSchema = z.object({
   warrantyMonths: z.number().min(0, "Warranty cannot be negative").optional(),
 });
 
+const warrantyConditionSchema = z
+  .string()
+  .trim()
+  .min(1, "Warranty condition cannot be empty")
+  .max(550, "Warranty condition cannot exceed 550 characters");
 export const createSaleValidation = z.object({
   customer: customerSchema,
   items: z.array(saleItemSchema).min(1, "At least one product is required"),
+  warrantyConditions: z
+    .array(warrantyConditionSchema)
+    .max(20, "You can add up to 20 warranty conditions")
+    .optional(),
   discount: z.number().min(0, "Discount cannot be negative").optional(),
   paidAmount: z.number().min(0, "Paid amount cannot be negative"),
   dueCommitmentMonths: z

@@ -138,7 +138,16 @@ const saleSchema = new Schema<ISale>(
         message: "A sale must contain at least one product.",
       },
     },
-
+    warrantyConditions: {
+      type: [String],
+      default: [],
+      validate: {
+        validator: (arr: string[]) =>
+          arr.length <= 20 && arr.every((item) => item.trim().length <= 250),
+        message:
+          "Warranty conditions must have at most 20 items (max 250 chars each).",
+      },
+    },
     subtotal: {
       type: Number,
       required: true,
